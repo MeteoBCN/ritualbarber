@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Tu tarjeta · Ritual Barber</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#1a2d27;color:#f5f2ea;font-family:Barlow,sans-serif;text-align:center}
+main{max-width:380px;margin:auto;padding:28px 18px}
+h1{font:700 32px 'Cormorant Garamond',serif;color:#ccb57f;margin:0 0 4px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:22px 0}
+#grid div{aspect-ratio:1;border:2px dashed #5c7d74;border-radius:50%;display:grid;place-items:center}
+#grid .on{background:#ccb57f;border:2px solid #ccb57f;color:#1a2d27;font-size:22px}
+#grid .gift{grid-column:1/-1;aspect-ratio:auto;border-radius:30px;border-color:#ccb57f;padding:14px;color:#ccb57f;font-weight:600}
+#grid .gift.on{color:#1a2d27;font-size:16px}
+#banner{background:#ccb57f;color:#1a2d27;padding:14px;border-radius:12px;font-weight:600}
+#qr{background:#fff;padding:12px;display:inline-block;border-radius:12px;margin:18px 0}
+a{display:block;background:#ccb57f;color:#1a2d27;padding:14px;border-radius:30px;font-weight:600;text-decoration:none}
+footer{font-size:12px;color:#a9bdb6;margin-top:22px}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Ritual Barber</h1><p id="hello">Cargando tu tarjeta…</p>
+<div id="card" hidden>
+<p id="banner" hidden>¡Tienes 1 corte gratis disponible! Muéstralo en caja</p>
+<div id="grid"></div><p id="info"></p><div id="qr"></div>
+<a href="https://meteobcn.github.io/ritualbarber/reservar.html">Reservar próxima cita</a></div>
+<footer>Tarjeta personal e intransferible. Válida para un corte estándar tras completar 10 servicios.</footer>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDWdZvqbCtMv-w_xHB_Pui69ywcrfqLM0Y",
+  authDomain: "ritualbarberagenda.firebaseapp.com",
+  projectId: "ritualbarberagenda",
+  storageBucket: "ritualbarberagenda.firebasestorage.app",
+  messagingSenderId: "79494512684",
+  appId: "1:79494512684:web:e4a615eebc1a8a2c1a1189"
+};
+firebase.initializeApp(firebaseConfig);
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get('t');
+const fail = () => { $('card').hidden = true; $('hello').textContent = 'No encontramos esta tarjeta. Pide el enlace en la barbería.'; };
+if(!token) fail();
+else {
+  new QRCode($('qr'), { text:location.href, width:160, height:160 });
+  firebase.firestore().collection('loyalty_public').doc(token).onSnapshot(d=>{
+    if(!d.exists) return fail();
+    const c = d.data(), n = c.stamps_count, full = n>=10;
+    $('hello').textContent = 'Hola, ' + c.first_name;
+    $('grid').innerHTML = Array.from({length:10},(_,i)=>`<div class="${i<n?'on':''}">${i<n?'✂':i+1}</div>`).join('')
+      + `<div class="gift ${full?'on':''}">🎁 CORTE GRATIS</div>`;
+    $('info').textContent = `${n}/10 sellos · Premios canjeados: ${c.total_redeemed}`;
+    $('banner').hidden = !full;
+    $('card').hidden = false;
+  }, fail);
+}
+</script></body></html>
