@@ -525,6 +525,8 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const auth = firebase.auth();
+// Caché en el dispositivo: las recargas seguidas no vuelven a leer todo
+db.enablePersistence({ synchronizeTabs:true }).catch(e=>console.warn('Sin caché local', e.code));
 const svcCol = db.collection('services');
 const cliCol = db.collection('clients');
 const bkCol = db.collection('bookings');
@@ -2263,6 +2265,7 @@ function addLoyalty(parent, clientId, bookingId){
   if(!parent || !clientId) return;
   parent.insertAdjacentHTML('beforeend', `<div class="loy" data-client="${clientId}" data-booking="${bookingId||''}" style="margin-top:14px"></div>`);
   paintLoyalty();
+  watchCard(clientId);
   if(!cards[clientId]) getOrCreateLoyaltyCard(clientId)
     .then(c=>{ cards[clientId] = c; paintLoyalty(); })
     .catch(e=>{
@@ -2275,12 +2278,18 @@ function addLoyalty(parent, clientId, bookingId){
     });
 }
 
-let loyUnsub = null;
-auth.onAuthStateChanged(user=>{
-  if(loyUnsub){ loyUnsub(); loyUnsub = null; }
-  if(user) loyUnsub = cardCol.onSnapshot(snap=>{
-    cards = {}; snap.forEach(d=>cards[d.id]=d.data()); paintLoyalty();
+const cardSubs = {};   // solo se leen las tarjetas de las fichas abiertas
+function watchCard(clientId){
+  if(cardSubs[clientId]) return;
+  cardSubs[clientId] = cardCol.doc(clientId).onSnapshot(d=>{
+    if(d.exists){ cards[clientId] = d.data(); paintLoyalty(); }
+    else delete cards[clientId];
   }, e=>console.error(e));
+}
+auth.onAuthStateChanged(user=>{
+  if(user) return;
+  Object.keys(cardSubs).forEach(id=>{ cardSubs[id](); delete cardSubs[id]; });
+  cards = {};
 });
 
 /* Enganches en funciones existentes */
@@ -2299,7 +2308,7 @@ const _paid = marcarCobrado;
 marcarCobrado = async id => { await _paid(id); await earnStamp(id); };
 const _del = deleteClient;
 deleteClient = async (id, name) => {
-  const card = cards[id];
+  const card = cards[id] || (await cardCol.doc(id).get()).data();
   await _del(id, name);
   if(card && !(await cliCol.doc(id).get()).exists){ await cardCol.doc(id).delete(); await pubCol.doc(card.public_token).delete(); }
 };
@@ -2326,10 +2335,12 @@ deleteClient = async (id, name) => {
   function sync(){
     if(!busy || !list) return;
     const pending = [];
+    const today = fmtDate(new Date());
     list.forEach(b=>{
+      if(!b.clientId && b.clientPhone && !linking.has(b.id)){ linking.add(b.id); queue = queue.then(()=>link(b)); }
+      if(!(b.date >= today)) return;
       const s = slot(b), old = busy[b.id], json = JSON.stringify(s);
       if((!old || Object.keys(s).some(k=>old[k]!==s[k])) && sent.get(b.id)!==json){ sent.set(b.id, json); pending.push([b.id, s]); }
-      if(!b.clientId && b.clientPhone && !linking.has(b.id)){ linking.add(b.id); queue = queue.then(()=>link(b)); }
     });
     for(let i=0; i<pending.length; i+=400){
       const batch = db.batch();
@@ -2340,7 +2351,7 @@ deleteClient = async (id, name) => {
   auth.onAuthStateChanged(user=>{
     unsubs.forEach(u=>u()); unsubs = []; busy = list = null;
     if(!user) return;
-    unsubs.push(busyCol.onSnapshot(s=>{ busy = {}; s.forEach(d=>busy[d.id]=d.data()); sync(); }, fail));
+    unsubs.push(busyCol.where('date','>=',fmtDate(new Date())).onSnapshot(s=>{ busy = {}; s.forEach(d=>busy[d.id]=d.data()); sync(); }, fail));
     unsubs.push(bkCol.onSnapshot(s=>{
       s.docChanges().forEach(c=>{ if(c.type==='removed') busyCol.doc(c.doc.id).delete().catch(fail); });
       list = s.docs.map(d=>({ id:d.id, ...d.data() })); sync();
