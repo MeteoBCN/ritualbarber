@@ -702,12 +702,12 @@ function doLogout(){
   factUnlocked = false;
   auth.signOut();
 }
-const FACT_PIN = "2580"; // <-- Cambia aquí el PIN de acceso a Facturación
+const FACT_PIN = "2580"; // <-- Cambia aquí el PIN de acceso a Facturación y Servicios
 let factUnlocked = false;
 let pendingFactTabBtn = null;
 document.querySelectorAll('.panel-tabs button').forEach(b=>{
   b.addEventListener('click', ()=>{
-    if(b.dataset.p==='facturacion' && !factUnlocked){
+    if((b.dataset.p==='facturacion' || b.dataset.p==='servicios') && !factUnlocked){
       openFactPinModal(b);
       return;
     }
@@ -729,7 +729,7 @@ function openFactPinModal(btn){
   root.innerHTML = `
     <div class="modal-overlay" onclick="if(event.target===this) closeModal()">
       <div class="modal-box" style="max-width:320px;text-align:center">
-        <h3>Acceso a Facturación</h3>
+        <h3>Acceso a ${btn.dataset.p==='servicios' ? 'Servicios' : 'Facturación'}</h3>
         <p style="color:var(--muted);font-style:italic;font-size:13px;margin-bottom:18px">Introduce el PIN para continuar</p>
         <div class="field">
           <input type="password" id="fact-pin-input" inputmode="numeric" maxlength="8" placeholder="••••" autofocus onkeydown="if(event.key==='Enter') checkFactPin()">
