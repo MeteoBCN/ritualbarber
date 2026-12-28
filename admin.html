@@ -2104,6 +2104,143 @@ async function saveSettings(){
 }
 </script>
 
-<script src="fidelidad.js"></script>
+<script>
+/* Fidelidad 10 cortes + 1 regalo (se carga después del script de admin.html) */
+const LOY_GOAL = 10;
+const isCut = name => /corte/i.test(name||'');   // qué servicios dan sello
+const cardCol = db.collection('loyalty_cards');      // id = clientId (una por cliente)
+const pubCol  = db.collection('loyalty_public');     // id = token (solo datos públicos)
+const txCol   = db.collection('loyalty_transactions');// id = apt_<cita> (no duplica)
+let cards = {};
+const now = () => new Date().toISOString();
+const cardUrl = token => new URL('tarjeta.html?t='+token, location.href).href;
+
+function writeCard(t, clientId, card){
+  card.updated_at = now();
+  t.set(cardCol.doc(clientId), card);
+  const name = (clients.find(c=>c.id===clientId)||{}).name || '';
+  t.set(pubCol.doc(card.public_token), {
+    first_name: name.trim().split(/\s+/)[0] || 'Cliente',
+    stamps_count: card.stamps_count, total_redeemed: card.total_redeemed });
+}
+async function readCard(t, clientId){
+  const snap = await t.get(cardCol.doc(clientId));
+  return snap.exists ? snap.data() : { client_id:clientId, public_token:crypto.randomUUID(),
+    stamps_count:0, total_redeemed:0, created_at:now() };
+}
+const logTx = (t, ref, card, type, amount, appointment_id, notes) =>
+  t.set(ref, { card_id:card.client_id, appointment_id, type, amount, notes, created_at:now() });
+
+function getOrCreateLoyaltyCard(clientId){
+  return db.runTransaction(async t=>{ const c = await readCard(t, clientId); writeCard(t, clientId, c); return c; });
+}
+async function earnStamp(bookingId){
+  try{
+    const msg = await db.runTransaction(async t=>{
+      const snap = await t.get(bkCol.doc(bookingId));
+      if(!snap.exists) return;
+      const b = snap.data();
+      if(b.status==='cancelada' || !(b.paid || b.status==='completada') || !b.clientId) return;
+      if(!bookingServiceList(b).some(s=>isCut(s.name))) return;
+      const ref = txCol.doc('apt_'+bookingId);
+      if((await t.get(ref)).exists) return;
+      const card = await readCard(t, b.clientId);
+      if(card.stamps_count >= LOY_GOAL) return '🎁 Este cliente tiene un corte gratis sin canjear';
+      card.stamps_count++;
+      writeCard(t, b.clientId, card);
+      logTx(t, ref, card, 'EARN', 1, bookingId, null);
+      return `Sello sumado: ${card.stamps_count}/${LOY_GOAL}`;
+    });
+    if(msg) showToast(msg);
+  }catch(e){ console.error(e); showToast('No se pudo sumar el sello'); }
+}
+async function redeemReward(clientId, bookingId){
+  if(!confirm(bookingId ? '¿Canjear el corte gratis en esta cita?' : '¿Canjear sin cita? Si luego marcas esa visita como completada, sumará un sello.')) return;
+  try{
+    await db.runTransaction(async t=>{
+      const card = await readCard(t, clientId);
+      if(card.stamps_count < LOY_GOAL) throw new Error('Todavía no tiene 10 sellos');
+      const ref = bookingId ? txCol.doc('apt_'+bookingId) : txCol.doc();
+      let discount = 0;
+      if(bookingId){
+        if((await t.get(ref)).exists) throw new Error('Esta cita ya cuenta en la tarjeta: canjea en la siguiente');
+        const b = (await t.get(bkCol.doc(bookingId))).data();
+        if(b.paid) throw new Error('La cita ya está cobrada');
+        const cut = bookingServiceList(b).find(s=>isCut(s.name));
+        if(!cut) throw new Error('La cita no incluye un corte');
+        discount = Number(cut.price||0);
+      }
+      card.stamps_count -= LOY_GOAL;
+      card.total_redeemed++;
+      writeCard(t, clientId, card);
+      logTx(t, ref, card, 'REDEEM', -LOY_GOAL, bookingId||null, null);
+      if(bookingId) t.update(bkCol.doc(bookingId), { loyaltyDiscount:discount });
+    });
+    showToast('🎁 Corte gratis canjeado');
+  }catch(e){ console.error(e); showToast(e.message); }
+}
+async function adjustStamps(clientId, amount){
+  try{
+    await db.runTransaction(async t=>{
+      const card = await readCard(t, clientId);
+      const next = card.stamps_count + amount;
+      if(next<0 || next>LOY_GOAL) return;
+      card.stamps_count = next;
+      writeCard(t, clientId, card);
+      logTx(t, txCol.doc(), card, 'MANUAL_ADJUST', amount, null, 'Ajuste manual');
+    });
+  }catch(e){ console.error(e); showToast('No se pudo ajustar'); }
+}
+function shareCard(clientId){
+  const c = clients.find(x=>x.id===clientId), card = cards[clientId];
+  const text = `Hola ${c.name.split(' ')[0]}! Esta es tu tarjeta de Ritual Barber (10 cortes + 1 gratis): ${cardUrl(card.public_token)}`;
+  window.open(`https://wa.me/${formatPhoneForWhatsapp(c.phone)}?text=${encodeURIComponent(text)}`, '_blank');
+}
+function copyCard(clientId){
+  navigator.clipboard.writeText(cardUrl(cards[clientId].public_token)).then(()=>showToast('Enlace copiado'));
+}
+function paintLoyalty(){
+  document.querySelectorAll('.loy').forEach(el=>{
+    const id = el.dataset.client, bk = el.dataset.booking, card = cards[id];
+    if(!card){ el.textContent = 'Cargando tarjeta…'; return; }
+    const btn = (label, call, cls='btn-ghost') => `<button class="btn ${cls} btn-sm" onclick="${call}">${label}</button>`;
+    el.innerHTML = `<p style="margin-bottom:8px"><b>${card.stamps_count}/${LOY_GOAL} sellos</b></p>
+      <div class="row-btns" style="flex-wrap:wrap">
+      ${card.stamps_count>=LOY_GOAL ? btn('🎁 Canjear Corte Gratis', `redeemReward('${id}','${bk}')`, 'btn-gold') : ''}
+      ${btn('−1', `adjustStamps('${id}',-1)`)}${btn('+1', `adjustStamps('${id}',1)`)}
+      ${btn('Copiar enlace', `copyCard('${id}')`)}${btn('📱 WhatsApp', `shareCard('${id}')`)}</div>`;
+  });
+}
+function addLoyalty(parent, clientId, bookingId){
+  if(!parent || !clientId) return;
+  parent.insertAdjacentHTML('beforeend', `<div class="loy" data-client="${clientId}" data-booking="${bookingId||''}" style="margin-top:14px"></div>`);
+  paintLoyalty();
+  if(!cards[clientId]) getOrCreateLoyaltyCard(clientId).catch(e=>{ console.error(e); showToast('Revisa las reglas de Firestore'); });
+}
+
+let loyUnsub = null;
+auth.onAuthStateChanged(user=>{
+  if(loyUnsub){ loyUnsub(); loyUnsub = null; }
+  if(user) loyUnsub = cardCol.onSnapshot(snap=>{
+    cards = {}; snap.forEach(d=>cards[d.id]=d.data()); paintLoyalty();
+  }, e=>console.error(e));
+});
+
+/* Enganches en funciones existentes */
+const _detail = openBookingDetail;
+openBookingDetail = id => { _detail(id); const b = bookings.find(x=>x.id===id); if(b) addLoyalty(document.querySelector('#modal-root .modal-box'), b.clientId, id); };
+const _client = renderClientDetail;
+renderClientDetail = id => { _client(id); addLoyalty(document.querySelector('#client-detail-wrap .client-detail'), id); };
+const _status = setBookingStatus;
+setBookingStatus = async (id, st) => { await _status(id, st); if(st==='completada') await earnStamp(id); };
+const _paid = marcarCobrado;
+marcarCobrado = async id => { await _paid(id); await earnStamp(id); };
+const _del = deleteClient;
+deleteClient = async (id, name) => {
+  const card = cards[id];
+  await _del(id, name);
+  if(card && !(await cliCol.doc(id).get()).exists){ await cardCol.doc(id).delete(); await pubCol.doc(card.public_token).delete(); }
+};
+</script>
 </body>
 </html>
