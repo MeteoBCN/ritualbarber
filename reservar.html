@@ -510,7 +510,7 @@ function init(){
     renderSlots();
   }, err=>{ console.error(err); showToast('Error al leer servicios: revisa las reglas de Firestore'); });
 
-  db.collection('busy').where('date','>=',fmtDate(new Date())).onSnapshot(snap=>{
+  db.collection('busy').where('date','>=',fmtDate(new Date())).where('date','<=',fmtDate(new Date(Date.now()+14*864e5))).onSnapshot(snap=>{
     bookings = snap.docs.map(d=>({ id:d.id, ...d.data() }));
     renderSlots();
   }, err=>{ console.error(err); showToast('Error al leer los huecos'); });
