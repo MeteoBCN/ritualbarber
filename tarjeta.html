@@ -54,7 +54,11 @@ else {
     $('info').textContent = `${n}/10 sellos · Premios canjeados: ${c.total_redeemed}`;
     $('banner').hidden = !full;
     $('card').hidden = false;
-  }, fail);
+  }, e=>{
+    console.error(e);
+    $('card').hidden = true;
+    $('hello').textContent = 'No se ha podido cargar tu tarjeta ahora mismo. Inténtalo de nuevo más tarde.';
+  });
 }
 
 /* Guardar la tarjeta en la pantalla de inicio */
@@ -74,11 +78,18 @@ if(matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('
 addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); install = e; });
 addEventListener('appinstalled', ()=>{ $('save').hidden = true; $('help').hidden = true; });
 $('save').onclick = async ()=>{
-  if(install){ install.prompt(); await install.userChoice; install = null; return; }
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if(install){ const p = install; install = null; p.prompt(); await p.userChoice; return; }
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const inApp = /; wv\)|FBAN|FBAV|Instagram|WhatsApp/.test(ua);
+  // Android dentro de otra app: saltar a Chrome, donde sí se puede instalar
+  if(!ios && /Android/.test(ua) && inApp){
+    location.href = 'intent://' + location.host + location.pathname + location.search
+      + '#Intent;scheme=https;package=com.android.chrome;end';
+  }
   $('help').textContent = ios
-    ? 'Toca el botón Compartir (cuadrado con flecha) y elige «Añadir a pantalla de inicio».'
-    : 'Abre el menú ⋮ del navegador y elige «Añadir a pantalla de inicio». Si vienes de WhatsApp, abre antes el enlace en Chrome.';
+    ? 'Toca el botón Compartir (cuadrado con flecha) y elige «Añadir a pantalla de inicio». Si no aparece, abre antes este enlace en Safari.'
+    : 'Abre el menú ⋮ del navegador y elige «Añadir a pantalla de inicio» o «Instalar aplicación». Si vienes de WhatsApp, abre antes el enlace en Chrome.';
   $('help').hidden = false;
 };
 </script></body></html>

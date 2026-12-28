@@ -2176,7 +2176,11 @@ const logTx = (t, ref, card, type, amount, appointment_id, notes) =>
   t.set(ref, { card_id:card.client_id, appointment_id, type, amount, notes, created_at:now() });
 
 function getOrCreateLoyaltyCard(clientId){
-  return db.runTransaction(async t=>{ const c = await readCard(t, clientId); writeCard(t, clientId, c); return c; });
+  return db.runTransaction(async t=>{
+    const snap = await t.get(cardCol.doc(clientId));
+    if(snap.exists) return snap.data();   // ya existe: solo leer, sin gastar escrituras
+    const c = await readCard(t, clientId); writeCard(t, clientId, c); return c;
+  });
 }
 async function earnStamp(bookingId){
   try{
@@ -2264,7 +2268,9 @@ function addLoyalty(parent, clientId, bookingId){
     .catch(e=>{
       console.error(e);
       document.querySelectorAll('.loy').forEach(el=>{
-        if(el.dataset.client===clientId) el.textContent = 'No se pudo cargar la tarjeta: ' + (e.code || e.message);
+        if(el.dataset.client===clientId) el.textContent = e.code==='resource-exhausted'
+          ? 'No se pudo crear la tarjeta: se ha agotado el límite de uso de Firebase (resource-exhausted). Vuelve a intentarlo más tarde.'
+          : 'No se pudo cargar la tarjeta: ' + (e.code || e.message);
       });
     });
 }
