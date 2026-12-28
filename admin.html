@@ -929,7 +929,8 @@ function openBookingDetail(bookingId){
           </select>
         </div>
         <div class="row-btns" style="margin-top:18px">
-          <button class="btn btn-ghost btn-sm" onclick="openAddServiceModal('${b.id}')">＋ Servicio</button>
+          <button class="btn btn-ghost btn-sm" onclick="openEditServicesModal('${b.id}')">✎ Editar servicios</button>
+          <button class="btn btn-ghost btn-sm" onclick="openEditClientModal('${b.id}')">✎ Nombre y teléfono</button>
           <button class="btn btn-ghost btn-sm" onclick="openCobroModal('${b.id}')">€ Cobrar</button>
           ${b.paid ? `<button class="btn btn-ghost btn-sm" onclick="sendReceiptWhatsapp('${b.id}')">📱 Recibo</button>` : ''}
           ${b.status==='confirmada' ? `<button class="btn btn-gold btn-sm" onclick="setBookingStatus('${b.id}','completada');closeModal()">✓ Completada</button>` : ''}
@@ -1200,41 +1201,138 @@ async function submitManualBooking(){
 
 /* ============ MODALES: añadir servicio / calculadora de cobro ============ */
 function closeModal(){ document.getElementById('modal-root').innerHTML=''; }
-function openAddServiceModal(bookingId){
-  const root = document.getElementById('modal-root');
-  const options = sortedServices().map(s=>`
+let editSvc = { bookingId:null, list:[] };
+function openEditServicesModal(bookingId){
+  const b = bookings.find(x=>x.id===bookingId);
+  if(!b) return;
+  editSvc = { bookingId, list: bookingServiceList(b).map(s=>({ ...s })) };
+  renderEditServicesModal();
+}
+function renderEditServicesModal(){
+  const b = bookings.find(x=>x.id===editSvc.bookingId);
+  if(!b){ closeModal(); return; }
+  const list = editSvc.list;
+  const totalPrice = list.reduce((a,x)=>a+Number(x.price||0),0);
+  const totalDuration = list.reduce((a,x)=>a+Number(x.duration||0),0);
+
+  // Aviso si la nueva duración pisa la siguiente cita del mismo barbero
+  const toMin = t => { const [h,m] = (t||'00:00').split(':').map(Number); return h*60+m; };
+  const start = toMin(b.time);
+  const clash = bookings
+    .filter(x=>x.id!==b.id && x.date===b.date && x.employee===b.employee && x.status!=='cancelada' && toMin(x.time)>start && toMin(x.time)<start+totalDuration)
+    .sort((x,y)=>toMin(x.time)-toMin(y.time))[0];
+
+  const rows = list.map((s,i)=>`
     <div class="pickable-svc">
-      <span>${escapeHtml(s.nombre)} · ${euros(s.precio)}</span>
-      <button onclick="addServiceToBooking('${bookingId}','${s.id}')">Añadir</button>
-    </div>
-  `).join('');
-  root.innerHTML = `
+      <span style="flex:1">${escapeHtml(s.name)} · ${euros(s.price)} · ${s.duration}min</span>
+      <button onclick="removeEditSvc(${i})">Quitar</button>
+    </div>`).join('');
+
+  const known = getCategories();
+  const all = sortedServices();
+  const toOption = s => `<option value="${s.id}">${escapeHtml(s.nombre)} · ${euros(s.precio)} · ${s.duracion}min</option>`;
+  const groups = known.map(c=>{
+    const items = all.filter(s=>s.cat===c.key);
+    return items.length ? `<optgroup label="${escapeHtml(c.label)}">${items.map(toOption).join('')}</optgroup>` : '';
+  }).join('') + all.filter(s=>!known.some(c=>c.key===s.cat)).map(toOption).join('');
+
+  document.getElementById('modal-root').innerHTML = `
     <div class="modal-overlay" onclick="if(event.target===this) closeModal()">
       <div class="modal-box">
-        <h3>Añadir servicio a la cita</h3>
-        ${options || '<p style="color:var(--muted);font-style:italic">No hay servicios cargados</p>'}
-        <div class="row-btns" style="margin-top:16px"><button class="btn btn-ghost btn-sm" onclick="closeModal()">Cerrar</button></div>
+        <h3>Editar servicios · ${escapeHtml(b.clientName)}</h3>
+        ${rows || '<p style="color:var(--muted);font-style:italic;font-size:13px">Sin servicios. Añade al menos uno.</p>'}
+        <div class="field" style="margin-top:14px">
+          <label>Añadir servicio</label>
+          <select onchange="addEditSvc(this.value)"><option value="">Elige un servicio…</option>${groups}</select>
+        </div>
+        <div class="calc-row total"><span>Total · ${totalDuration} min</span><span>${euros(totalPrice)}</span></div>
+        ${clash ? `<p style="color:#a33;font-size:13px;margin-top:8px">⚠ Se solapa con la cita de ${escapeHtml(clash.clientName)} a las ${clash.time}.</p>` : ''}
+        ${b.paid ? `<p style="color:#a33;font-size:13px;margin-top:8px">⚠ Esta cita ya está cobrada (${euros(b.paidAmount)}). Si cambia el precio, vuelve a pulsar «Cobrar».</p>` : ''}
+        <div class="row-btns" style="margin-top:16px">
+          <button class="btn btn-ghost btn-sm" onclick="openBookingDetail('${b.id}')">Cancelar</button>
+          <button class="btn btn-gold btn-sm" onclick="saveEditSvc()">Guardar cambios</button>
+        </div>
       </div>
     </div>
   `;
 }
-async function addServiceToBooking(bookingId, svcId){
-  const b = bookings.find(x=>x.id===bookingId);
+function addEditSvc(svcId){
   const s = services.find(x=>x.id===svcId);
-  if(!b || !s) return;
-  const list = bookingServiceList(b).concat([{ id:s.id, name:s.nombre, price:s.precio, duration:s.duracion }]);
-  const totalPrice = list.reduce((a,x)=>a+Number(x.price||0),0);
-  const totalDuration = list.reduce((a,x)=>a+Number(x.duration||0),0);
+  if(!s) return;
+  editSvc.list.push({ id:s.id, name:s.nombre, price:s.precio, duration:s.duracion });
+  renderEditServicesModal();
+}
+function removeEditSvc(i){
+  editSvc.list.splice(i,1);
+  renderEditServicesModal();
+}
+async function saveEditSvc(){
+  const { bookingId, list } = editSvc;
+  if(!list.length){ showToast('Elige al menos un servicio'); return; }
   try{
     await bkCol.doc(bookingId).update({
-      services:list,
+      services: list.map(x=>Object.fromEntries(Object.entries(x).filter(([,v])=>v!==undefined))),
       serviceName: list.map(x=>x.name).join(', '),
-      price: totalPrice,
-      duration: totalDuration
+      price: list.reduce((a,x)=>a+Number(x.price||0),0),
+      duration: list.reduce((a,x)=>a+Number(x.duration||0),0)
     });
-    showToast('Servicio añadido a la cita');
+    showToast('Servicios actualizados');
     closeModal();
-  }catch(e){ console.error(e); showToast('No se pudo añadir el servicio'); }
+  }catch(e){ console.error(e); showToast('No se pudieron guardar los cambios'); }
+}
+
+/* ============ Corregir nombre y teléfono de una cita ============ */
+function openEditClientModal(bookingId){
+  const b = bookings.find(x=>x.id===bookingId);
+  if(!b) return;
+  document.getElementById('modal-root').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this) closeModal()">
+      <div class="modal-box">
+        <h3>Corregir datos del cliente</h3>
+        <div class="field"><label>Nombre del cliente</label><input id="ec-nombre"></div>
+        <div class="field"><label>Teléfono</label><input id="ec-telefono" type="tel"></div>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ec-ficha" checked style="width:auto"> Corregir también su ficha y sus otras citas</label>
+        <p style="font-size:12px;color:var(--muted);margin-top:6px">Desmárcalo si esta cita es de otra persona.</p>
+        <div class="row-btns" style="margin-top:16px">
+          <button class="btn btn-ghost btn-sm" onclick="openBookingDetail('${b.id}')">Cancelar</button>
+          <button class="btn btn-gold btn-sm" onclick="saveEditClient('${b.id}')">Guardar cambios</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('ec-nombre').value = b.clientName || '';
+  document.getElementById('ec-telefono').value = b.clientPhone || '';
+}
+async function saveEditClient(bookingId){
+  const b = bookings.find(x=>x.id===bookingId);
+  if(!b) return;
+  const name = document.getElementById('ec-nombre').value.trim();
+  const phone = document.getElementById('ec-telefono').value.trim();
+  const fixFicha = document.getElementById('ec-ficha').checked;
+  if(!name || !phone){ showToast('Indica nombre y teléfono del cliente'); return; }
+  const data = { clientName:name, clientPhone:phone };
+  try{
+    const current = clients.find(c=>c.id===b.clientId);
+    // ¿Ya existe otra ficha con ese teléfono?
+    const other = clients.find(c=>c.phone===phone && c.id!==b.clientId);
+    if(other){
+      data.clientId = other.id;
+      await cliCol.doc(other.id).update({ name });
+    } else if(current && fixFicha){
+      await cliCol.doc(current.id).update({ name, phone });
+    } else if(!current || current.phone!==phone){
+      const ref = await cliCol.add({ name, phone, email:'', notes:'', createdAt:new Date().toISOString() });
+      data.clientId = ref.id;
+    }
+    await bkCol.doc(bookingId).update(data);
+    // Corrige el resto de citas de la misma ficha
+    if(fixFicha && b.clientId){
+      const rest = bookings.filter(x=>x.clientId===b.clientId && x.id!==bookingId);
+      await Promise.all(rest.map(x=>bkCol.doc(x.id).update(data)));
+    }
+    showToast('Datos del cliente actualizados');
+    closeModal();
+  }catch(e){ console.error(e); showToast('No se pudieron guardar los datos'); }
 }
 
 function openCobroModal(bookingId){
