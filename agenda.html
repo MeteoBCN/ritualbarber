@@ -388,6 +388,14 @@ main{max-width:1000px;margin:0 auto;padding:40px 24px 100px}
 
       <!-- SERVICIOS -->
       <div id="p-servicios" class="p-view hidden">
+        <form id="svc-gate" class="pin-box" onsubmit="checkSvcPass(event)">
+          <h2>Acceso a servicios</h2>
+          <p style="color:var(--muted);font-style:italic;margin-bottom:20px">Introduce la contraseña</p>
+          <div class="field"><input id="svc-pass-input" type="password" placeholder="····" autocomplete="off" style="text-align:center;letter-spacing:.3em;font-size:20px"></div>
+          <button type="submit" class="btn btn-gold" style="width:100%">Entrar</button>
+          <p id="svc-pass-error" style="color:var(--warn);font-size:12px;margin-top:10px;display:none">Contraseña incorrecta</p>
+        </form>
+        <div id="svc-content" class="hidden">
         <div class="card" style="margin-bottom:24px">
           <h3 style="margin-bottom:16px">Barberos</h3>
           <div class="settings-row">
@@ -422,6 +430,7 @@ main{max-width:1000px;margin:0 auto;padding:40px 24px 100px}
             <div class="field"><label>Duración (min)</label><input id="new-svc-duracion" type="number" min="5" step="5" placeholder="30"></div>
           </div>
           <button class="btn btn-gold btn-sm" onclick="addServicio()">Añadir servicio</button>
+        </div>
         </div>
       </div>
     </div>
@@ -482,6 +491,8 @@ const SERVICIOS_DEFAULT = [
 ];
 
 const ADMIN_PIN = '1234';
+// Contraseña de Servicios: pon aquí la misma que usas en Facturación
+const SERVICIOS_PASS = 'cambiar-esto';
 const DOW = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 
 /* ============ ESTADO ============ */
@@ -593,6 +604,18 @@ function checkPin(){
   } else {
     document.getElementById('pin-error').style.display='block';
   }
+}
+
+function checkSvcPass(ev){
+  ev.preventDefault();
+  const input = document.getElementById('svc-pass-input');
+  const ok = input.value === SERVICIOS_PASS;
+  document.getElementById('svc-pass-error').style.display = ok ? 'none' : 'block';
+  if(ok){
+    document.getElementById('svc-gate').classList.add('hidden');
+    document.getElementById('svc-content').classList.remove('hidden');
+  }
+  input.value = '';
 }
 
 /* ============ STEP NAV (booking) ============ */
