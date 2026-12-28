@@ -510,14 +510,10 @@ function init(){
     renderSlots();
   }, err=>{ console.error(err); showToast('Error al leer servicios: revisa las reglas de Firestore'); });
 
-  cliCol.onSnapshot(snap=>{
-    clients = snap.docs.map(d=>({ id:d.id, ...d.data() }));
-  }, err=>{ console.error(err); showToast('Error al leer clientes'); });
-
-  bkCol.onSnapshot(snap=>{
+  db.collection('busy').onSnapshot(snap=>{
     bookings = snap.docs.map(d=>({ id:d.id, ...d.data() }));
     renderSlots();
-  }, err=>{ console.error(err); showToast('Error al leer reservas'); });
+  }, err=>{ console.error(err); showToast('Error al leer los huecos'); });
 
   setDoc.onSnapshot(doc=>{
     if(doc.exists){
@@ -824,16 +820,6 @@ async function confirmarReserva(){
 
   document.getElementById('btn-confirmar').disabled = true;
   try{
-    let clientId;
-    const existing = await cliCol.where('phone','==',telefono).limit(1).get();
-    if(existing.empty){
-      const ref = await cliCol.add({ name:nombre, phone:telefono, email:email||'', notes:'', createdAt:new Date().toISOString() });
-      clientId = ref.id;
-    } else {
-      clientId = existing.docs[0].id;
-      await cliCol.doc(clientId).update({ name:nombre, ...(email?{email}:{}) });
-    }
-
     const totalPrice = chosen.reduce((a,s)=>a+Number(s.precio||0),0);
     const totalDuration = chosen.reduce((a,s)=>a+Number(s.duracion||0),0);
     const serviceNames = chosen.map(s=>s.nombre).join(', ');
@@ -845,8 +831,11 @@ async function confirmarReserva(){
       employee = empList().find(e=>isEmployeeWorkingAt(e, dow, t, totalDuration) && employeeFreeAt(e, t, totalDuration, dayBookings)) || empList()[0];
     }
 
-    await bkCol.add({
-      clientId,
+    const ref = bkCol.doc();
+    const batch = db.batch();
+    batch.set(db.collection('busy').doc(ref.id), { date:bookingState.date, time:bookingState.time, duration:totalDuration, employee, status:'confirmada' });
+    batch.set(ref, {
+      clientEmail: email,
       clientName: nombre,
       clientPhone: telefono,
       services: chosen.map(s=>({ id:s.id, name:s.nombre, price:s.precio, duration:s.duracion })),
@@ -861,6 +850,7 @@ async function confirmarReserva(){
       paid: false,
       createdAt: new Date().toISOString()
     });
+    await batch.commit();
 
     const d = new Date(bookingState.date+'T00:00:00');
     document.getElementById('confirm-text').textContent =

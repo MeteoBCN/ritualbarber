@@ -2242,5 +2242,43 @@ deleteClient = async (id, name) => {
   if(card && !(await cliCol.doc(id).get()).exists){ await cardCol.doc(id).delete(); await pubCol.doc(card.public_token).delete(); }
 };
 </script>
+<script>
+/* Sincroniza huecos públicos (busy) y enlaza las reservas online con su ficha */
+(()=>{
+  const busyCol = db.collection('busy');
+  const linking = new Set();
+  let busy = null, list = null, unsubs = [];
+  const slot = b => ({ date:b.date, time:b.time, duration:b.duration||30, employee:b.employee||'', status:b.status });
+  const fail = e => { console.error(e); showToast('Error de sincronización: revisa las reglas'); };
+  async function link(b){
+    linking.add(b.id);
+    try{
+      const found = await cliCol.where('phone','==',b.clientPhone).limit(1).get();
+      const ref = found.empty ? cliCol.doc('tel_'+b.clientPhone.replace(/\D/g,'')+'_'+b.id) : found.docs[0].ref;
+      if(found.empty) await ref.set({ name:b.clientName, phone:b.clientPhone, email:b.clientEmail||'', notes:'', createdAt:new Date().toISOString() });
+      await bkCol.doc(b.id).update({ clientId:ref.id });
+    }catch(e){ fail(e); }
+    linking.delete(b.id);
+  }
+  let queue = Promise.resolve();
+  function sync(){
+    if(!busy || !list) return;
+    list.forEach(b=>{
+      const s = slot(b), old = busy[b.id];
+      if(!old || Object.keys(s).some(k=>old[k]!==s[k])) busyCol.doc(b.id).set(s).catch(fail);
+      if(!b.clientId && b.clientPhone && !linking.has(b.id)){ linking.add(b.id); queue = queue.then(()=>link(b)); }
+    });
+  }
+  auth.onAuthStateChanged(user=>{
+    unsubs.forEach(u=>u()); unsubs = []; busy = list = null;
+    if(!user) return;
+    unsubs.push(busyCol.onSnapshot(s=>{ busy = {}; s.forEach(d=>busy[d.id]=d.data()); sync(); }, fail));
+    unsubs.push(bkCol.onSnapshot(s=>{
+      s.docChanges().forEach(c=>{ if(c.type==='removed') busyCol.doc(c.doc.id).delete().catch(fail); });
+      list = s.docs.map(d=>({ id:d.id, ...d.data() })); sync();
+    }, fail));
+  });
+})();
+</script>
 </body>
 </html>
