@@ -2227,8 +2227,13 @@ auth.onAuthStateChanged(user=>{
 });
 
 /* Enganches en funciones existentes */
+const _agenda = renderAgenda;
+let agendaPending = false;
+renderAgenda = () => { if(agendaPending) return; agendaPending = true; requestAnimationFrame(()=>{ agendaPending = false; _agenda(); }); };
 const _detail = openBookingDetail;
-openBookingDetail = id => { _detail(id); const b = bookings.find(x=>x.id===id); if(b) addLoyalty(document.querySelector('#modal-root .modal-box'), b.clientId, id); };
+openBookingDetail = id => { _detail(id); const b = bookings.find(x=>x.id===id); if(!b) return; const box = document.querySelector('#modal-root .modal-box');
+  if(b.clientId) addLoyalty(box, b.clientId, id);
+  else box.insertAdjacentHTML('beforeend', '<p style="margin-top:14px;font-size:13px">Enlazando la ficha del cliente… cierra y vuelve a abrir la cita.</p>'); };
 const _client = renderClientDetail;
 renderClientDetail = id => { _client(id); addLoyalty(document.querySelector('#client-detail-wrap .client-detail'), id); };
 const _status = setBookingStatus;
@@ -2258,16 +2263,22 @@ deleteClient = async (id, name) => {
       if(found.empty) await ref.set({ name:b.clientName, phone:b.clientPhone, email:b.clientEmail||'', notes:'', createdAt:new Date().toISOString() });
       await bkCol.doc(b.id).update({ clientId:ref.id });
     }catch(e){ fail(e); }
-    linking.delete(b.id);
   }
   let queue = Promise.resolve();
+  const sent = new Map();
   function sync(){
     if(!busy || !list) return;
+    const pending = [];
     list.forEach(b=>{
-      const s = slot(b), old = busy[b.id];
-      if(!old || Object.keys(s).some(k=>old[k]!==s[k])) busyCol.doc(b.id).set(s).catch(fail);
+      const s = slot(b), old = busy[b.id], json = JSON.stringify(s);
+      if((!old || Object.keys(s).some(k=>old[k]!==s[k])) && sent.get(b.id)!==json){ sent.set(b.id, json); pending.push([b.id, s]); }
       if(!b.clientId && b.clientPhone && !linking.has(b.id)){ linking.add(b.id); queue = queue.then(()=>link(b)); }
     });
+    for(let i=0; i<pending.length; i+=400){
+      const batch = db.batch();
+      pending.slice(i,i+400).forEach(([id,s])=>batch.set(busyCol.doc(id), s));
+      batch.commit().catch(fail);
+    }
   }
   auth.onAuthStateChanged(user=>{
     unsubs.forEach(u=>u()); unsubs = []; busy = list = null;
