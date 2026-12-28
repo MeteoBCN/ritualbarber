@@ -368,6 +368,13 @@ main{max-width:1000px;margin:0 auto;padding:40px 24px 100px}
 
       <!-- AGENDA -->
       <div id="p-agenda" class="p-view">
+        <details style="margin-bottom:16px">
+          <summary style="cursor:pointer;font-weight:600">📣 Aviso en las tarjetas (para todos)</summary>
+          <div class="field" style="margin-top:10px"><label>Mensaje</label><textarea id="aviso-texto" rows="3" maxlength="300" placeholder="2x1: trae un amigo y pagáis cada uno el 50% del servicio"></textarea></div>
+          <div class="field"><label>Visible hasta (incluido)</label><input type="date" id="aviso-hasta"></div>
+          <button class="btn btn-gold btn-sm" type="button" onclick="guardarAviso(true)">Publicar</button>
+          <button class="btn btn-ghost btn-sm" type="button" onclick="guardarAviso(false)">Quitar aviso</button>
+        </details>
         <div class="agenda-day-head">
           <button class="icon-btn" onclick="shiftAgendaDay(-1)">‹</button>
           <h3 id="agenda-date-label" style="flex:1"></h3>
@@ -2291,6 +2298,26 @@ auth.onAuthStateChanged(user=>{
   Object.keys(cardSubs).forEach(id=>{ cardSubs[id](); delete cardSubs[id]; });
   cards = {};
 });
+
+/* Aviso para todas las tarjetas */
+async function guardarAviso(publicar){
+  const t = document.getElementById('aviso-texto'), h = document.getElementById('aviso-hasta');
+  const texto = publicar ? t.value.trim() : '', hasta = publicar ? h.value : '';
+  if(publicar && (!texto || !hasta)){ showToast('Escribe el mensaje y la fecha'); return; }
+  try{
+    await setDoc.set({ aviso:{ texto, hasta } }, { merge:true });
+    if(!publicar){ t.value = ''; h.value = ''; }
+    showToast(publicar ? 'Aviso publicado' : 'Aviso quitado');
+  }catch(e){ console.error(e); showToast('No se pudo guardar el aviso'); }
+}
+let avisoCargado = false;
+setDoc.onSnapshot(d=>{
+  const a = d.exists && d.data().aviso;
+  if(avisoCargado || !a) return;
+  avisoCargado = true;
+  document.getElementById('aviso-texto').value = a.texto || '';
+  document.getElementById('aviso-hasta').value = a.hasta || '';
+}, e=>console.error(e));
 
 /* Enganches en funciones existentes */
 const _agenda = renderAgenda;

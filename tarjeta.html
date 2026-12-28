@@ -16,6 +16,7 @@ h1{font:700 32px 'Cormorant Garamond',serif;color:#ccb57f;margin:0 0 4px}
 #grid .gift.on{color:#1a2d27;font-size:16px}
 #banner{background:#ccb57f;color:#1a2d27;padding:14px;border-radius:12px;font-weight:600}
 a{display:block;background:#ccb57f;color:#1a2d27;padding:14px;border-radius:30px;font-weight:600;text-decoration:none}
+#aviso{border:2px solid #ccb57f;border-radius:12px;padding:14px;font-weight:600;white-space:pre-line}
 footer{font-size:12px;color:#a9bdb6;margin-top:22px}[hidden]{display:none!important}
 #save{width:100%;margin-top:12px;background:none;color:#ccb57f;border:2px solid #ccb57f;padding:13px;border-radius:30px;font:600 16px Barlow,sans-serif}
 </style></head><body><main>
@@ -23,6 +24,7 @@ footer{font-size:12px;color:#a9bdb6;margin-top:22px}[hidden]{display:none!import
 <h1>Ritual Barber</h1><p id="hello">Cargando tu tarjeta…</p>
 <div id="card" hidden>
 <p id="banner" hidden>¡Tienes 1 corte gratis disponible! Muéstralo en caja</p>
+<p id="aviso" hidden></p>
 <div id="grid"></div><p id="info"></p><a href="https://meteobcn.github.io/ritualbarber/reservar.html">Reservar próxima cita</a>
 <button id="save" type="button">📲 Guardar en mi teléfono</button>
 <p id="help" hidden></p></div>
@@ -59,6 +61,17 @@ else {
     $('card').hidden = true;
     $('hello').textContent = 'No se ha podido cargar tu tarjeta ahora mismo. Inténtalo de nuevo más tarde.';
   });
+}
+
+/* Aviso general (se publica desde el panel) */
+if(token){
+  firebase.firestore().collection('settings').doc('config').onSnapshot(d=>{
+    const a = (d.exists && d.data().aviso) || {};
+    const n = new Date(), hoy = [n.getFullYear(), n.getMonth()+1, n.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
+    const ver = !!a.texto && a.hasta >= hoy;
+    $('aviso').textContent = ver ? '📣 ' + a.texto : '';
+    $('aviso').hidden = !ver;
+  }, e=>console.error(e));
 }
 
 /* Guardar la tarjeta en la pantalla de inicio */
