@@ -931,6 +931,7 @@ function openBookingDetail(bookingId){
         <div class="row-btns" style="margin-top:18px">
           <button class="btn btn-ghost btn-sm" onclick="openEditServicesModal('${b.id}')">✎ Editar servicios</button>
           <button class="btn btn-ghost btn-sm" onclick="openEditClientModal('${b.id}')">✎ Nombre y teléfono</button>
+          <button class="btn btn-ghost btn-sm" onclick="openEditTimeModal('${b.id}')">✎ Fecha y hora</button>
           <button class="btn btn-ghost btn-sm" onclick="openCobroModal('${b.id}')">€ Cobrar</button>
           ${b.paid ? `<button class="btn btn-ghost btn-sm" onclick="sendReceiptWhatsapp('${b.id}')">📱 Recibo</button>` : ''}
           ${b.status==='confirmada' ? `<button class="btn btn-gold btn-sm" onclick="setBookingStatus('${b.id}','completada');closeModal()">✓ Completada</button>` : ''}
@@ -1336,6 +1337,45 @@ async function saveEditClient(bookingId){
 }
 
 function netPrice(b){ return Math.max(0, b.price - (b.loyaltyDiscount||0)); }
+/* ============ Cambiar fecha y hora de una cita ============ */
+function openEditTimeModal(bookingId){
+  const b = bookings.find(x=>x.id===bookingId);
+  if(!b) return;
+  document.getElementById('modal-root').innerHTML = `
+    <div class="modal-overlay" onclick="if(event.target===this) closeModal()">
+      <div class="modal-box">
+        <h3>Cambiar fecha y hora · ${escapeHtml(b.clientName)}</h3>
+        <div class="two-col">
+          <div class="field"><label>Fecha</label><input type="date" id="et-fecha" value="${b.date}"></div>
+          <div class="field"><label>Hora</label><input type="time" id="et-hora" value="${b.time}"></div>
+        </div>
+        <div class="row-btns" style="margin-top:16px">
+          <button class="btn btn-ghost btn-sm" onclick="openBookingDetail('${b.id}')">Cancelar</button>
+          <button class="btn btn-gold btn-sm" onclick="saveEditTime('${b.id}')">Guardar cambios</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+async function saveEditTime(bookingId){
+  const b = bookings.find(x=>x.id===bookingId);
+  if(!b) return;
+  const date = document.getElementById('et-fecha').value;
+  const time = document.getElementById('et-hora').value;
+  if(!date || !time){ showToast('Indica fecha y hora'); return; }
+  const toMin = t => { const [h,m] = (t||'00:00').split(':').map(Number); return h*60+m; };
+  const start = toMin(time), end = start+(b.duration||30);
+  const clash = bookings.find(x=>x.id!==b.id && x.date===date && x.employee===b.employee && x.status!=='cancelada'
+    && toMin(x.time)<end && start<toMin(x.time)+(x.duration||30));
+  if(clash && !confirm(`Se solapa con la cita de ${clash.clientName} a las ${clash.time}. ¿Guardar igualmente?`)) return;
+  try{
+    await bkCol.doc(bookingId).update({ date, time });
+    closeModal();
+    showToast('Cita cambiada');
+    setAgendaDate(date);
+  }catch(e){ console.error(e); showToast('No se pudo cambiar la cita'); }
+}
+
 function openCobroModal(bookingId){
   const b = bookings.find(x=>x.id===bookingId);
   if(!b) return;
