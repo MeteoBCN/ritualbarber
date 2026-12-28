@@ -2163,9 +2163,13 @@ function writeCard(t, clientId, card){
     first_name: name.trim().split(/\s+/)[0] || 'Cliente',
     stamps_count: card.stamps_count, total_redeemed: card.total_redeemed });
 }
+// randomUUID no existe en navegadores antiguos ni en páginas sin https
+function newToken(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
+}
 async function readCard(t, clientId){
   const snap = await t.get(cardCol.doc(clientId));
-  return snap.exists ? snap.data() : { client_id:clientId, public_token:crypto.randomUUID(),
+  return snap.exists ? snap.data() : { client_id:clientId, public_token:newToken(),
     stamps_count:0, total_redeemed:0, created_at:now() };
 }
 const logTx = (t, ref, card, type, amount, appointment_id, notes) =>
@@ -2255,7 +2259,14 @@ function addLoyalty(parent, clientId, bookingId){
   if(!parent || !clientId) return;
   parent.insertAdjacentHTML('beforeend', `<div class="loy" data-client="${clientId}" data-booking="${bookingId||''}" style="margin-top:14px"></div>`);
   paintLoyalty();
-  if(!cards[clientId]) getOrCreateLoyaltyCard(clientId).catch(e=>{ console.error(e); showToast('Revisa las reglas de Firestore'); });
+  if(!cards[clientId]) getOrCreateLoyaltyCard(clientId)
+    .then(c=>{ cards[clientId] = c; paintLoyalty(); })
+    .catch(e=>{
+      console.error(e);
+      document.querySelectorAll('.loy').forEach(el=>{
+        if(el.dataset.client===clientId) el.textContent = 'No se pudo cargar la tarjeta: ' + (e.code || e.message);
+      });
+    });
 }
 
 let loyUnsub = null;
