@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Tu tarjeta · Ritual Barber</title>
-<link rel="icon" type="image/png" sizes="192x192" href="icono-rb.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icono-rb.png">
 <link rel="apple-touch-icon" href="icono-rb.png">
 <meta name="apple-mobile-web-app-title" content="Ritual Barber">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
@@ -15,21 +15,21 @@ h1{font:700 32px 'Cormorant Garamond',serif;color:#ccb57f;margin:0 0 4px}
 #grid .gift{grid-column:1/-1;aspect-ratio:auto;border-radius:30px;border-color:#ccb57f;padding:14px;color:#ccb57f;font-weight:600}
 #grid .gift.on{color:#1a2d27;font-size:16px}
 #banner{background:#ccb57f;color:#1a2d27;padding:14px;border-radius:12px;font-weight:600}
-#qr{background:#fff;padding:12px;display:inline-block;border-radius:12px;margin:18px 0}
 a{display:block;background:#ccb57f;color:#1a2d27;padding:14px;border-radius:30px;font-weight:600;text-decoration:none}
 footer{font-size:12px;color:#a9bdb6;margin-top:22px}[hidden]{display:none!important}
+#save{width:100%;margin-top:12px;background:none;color:#ccb57f;border:2px solid #ccb57f;padding:13px;border-radius:30px;font:600 16px Barlow,sans-serif}
 </style></head><body><main>
 <img src="icono-rb.png" alt="" width="84" height="84" style="border-radius:18px;margin-bottom:10px">
 <h1>Ritual Barber</h1><p id="hello">Cargando tu tarjeta…</p>
 <div id="card" hidden>
 <p id="banner" hidden>¡Tienes 1 corte gratis disponible! Muéstralo en caja</p>
-<div id="grid"></div><p id="info"></p><div id="qr"></div>
-<a href="https://meteobcn.github.io/ritualbarber/reservar.html">Reservar próxima cita</a></div>
+<div id="grid"></div><p id="info"></p><a href="https://meteobcn.github.io/ritualbarber/reservar.html">Reservar próxima cita</a>
+<button id="save" type="button">📲 Guardar en mi teléfono</button>
+<p id="help" hidden></p></div>
 <footer>Tarjeta personal e intransferible. Válida para un corte estándar tras completar 10 servicios.</footer>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyDWdZvqbCtMv-w_xHB_Pui69ywcrfqLM0Y",
@@ -45,7 +45,6 @@ const token = new URLSearchParams(location.search).get('t');
 const fail = () => { $('card').hidden = true; $('hello').textContent = 'No encontramos esta tarjeta. Pide el enlace en la barbería.'; };
 if(!token) fail();
 else {
-  new QRCode($('qr'), { text:location.href, width:160, height:160 });
   firebase.firestore().collection('loyalty_public').doc(token).onSnapshot(d=>{
     if(!d.exists) return fail();
     const c = d.data(), n = c.stamps_count, full = n>=10;
@@ -57,4 +56,29 @@ else {
     $('card').hidden = false;
   }, fail);
 }
+
+/* Guardar la tarjeta en la pantalla de inicio */
+if(token){
+  const icon = new URL('icono-rb.png', location.href).href;
+  const link = document.createElement('link');
+  link.rel = 'manifest';
+  link.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
+    id: location.href, start_url: location.href, scope: new URL('./', location.href).href,
+    name: 'Ritual Barber', short_name: 'Ritual Barber', display: 'standalone',
+    background_color: '#1a2d27', theme_color: '#1a2d27',
+    icons: [{ src: icon, sizes: '512x512', type: 'image/png' }] }));
+  document.head.appendChild(link);
+}
+let install = null;
+if(matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('save').hidden = true;
+addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); install = e; });
+addEventListener('appinstalled', ()=>{ $('save').hidden = true; $('help').hidden = true; });
+$('save').onclick = async ()=>{
+  if(install){ install.prompt(); await install.userChoice; install = null; return; }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('help').textContent = ios
+    ? 'Toca el botón Compartir (cuadrado con flecha) y elige «Añadir a pantalla de inicio».'
+    : 'Abre el menú ⋮ del navegador y elige «Añadir a pantalla de inicio». Si vienes de WhatsApp, abre antes el enlace en Chrome.';
+  $('help').hidden = false;
+};
 </script></body></html>
